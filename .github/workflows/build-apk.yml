@@ -32,14 +32,15 @@ jobs:
           targetPlatform: Android
           buildMethod: ProjectBootstrap.StereoBuilder.BuildAndroid
           allowDirtyBuild: true
-          customParameters: -logFile /github/workspace/Editor.log
 
-      - name: Upload Unity Editor Log
+      - name: Upload Unity Editor and compiler logs
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: unity-editor-log
-          path: Editor.log
+          path: |
+            Builds/Logs/Editor.log
+            Library/Bee/bee_backend.log
           if-no-files-found: warn
 
       - uses: actions/upload-artifact@v4
