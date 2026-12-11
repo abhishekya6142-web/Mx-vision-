@@ -5,6 +5,13 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
+      - name: Check license pasted correctly
+        env:
+          L: ${{ secrets.UNITY_LICENSE }}
+        run: |
+          echo "length: $(printf %s "$L" | wc -c)"
+          echo "hash: $(printf %s "$L" | sha256sum | cut -c1-16)"
+
       - uses: actions/checkout@v4
         with:
           lfs: true
@@ -18,8 +25,6 @@ jobs:
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
-          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
-          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
         with:
           unityVersion: 6000.6.8f1
           targetPlatform: Android
