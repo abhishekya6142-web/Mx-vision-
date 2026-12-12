@@ -46,6 +46,12 @@ namespace CardboardXR.Stereo
         [SerializeField] float m_Distance = 2f;
         [Tooltip("Height of the passthrough texture in pixels; its width follows the camera image's shape.")]
         [SerializeField] int m_TextureHeight = 720;
+        [Tooltip("How much the image is enlarged toward filling the viewer's eyes: 0 is true scale (a small window " +
+                 "with a dark border), 1 fills the eyes completely by zooming in.")]
+        [SerializeField, Range(0f, 1f)] float m_Fill = 0.5f;
+        [Tooltip("After zooming, how much taller than true the image may be stretched to fill the eyes' height. " +
+                 "1 never stretches.")]
+        [SerializeField, Range(1f, 1.5f)] float m_MaxStretch = 1.25f;
 
         ARCameraManager m_CameraManager;
         TrackedPoseDriver m_PoseDriver;
@@ -64,8 +70,16 @@ namespace CardboardXR.Stereo
         bool m_HasImage;
         float? m_FocusDistance;
         float m_ShownDistance;
+        // How much both eyes together can see at unit distance, across and up, once known.
+        Vector2 m_EyeSize;
+        bool m_HasEyeFrustum;
+        // How much bigger than true the image is drawn, across and up. (1, 1) is true scale.
+        Vector2 m_ImageZoom = Vector2.one;
 
         public bool IsOn => m_On;
+
+        // How much bigger than true scale the image is shown, across and up; (1, 1) when it isn't enlarged.
+        public Vector2 ImageZoom => m_ImageZoom;
 
         // Where the image should be, in meters from the camera, or null for m_Distance. It eases there.
         public float? FocusDistance
@@ -379,9 +393,52 @@ namespace CardboardXR.Stereo
             var step = 1f - Mathf.Exp(-Time.unscaledDeltaTime / k_FocusSeconds);
             m_ShownDistance = Mathf.Exp(Mathf.Lerp(Mathf.Log(m_ShownDistance), Mathf.Log(target), step));
             var d = m_ShownDistance;
+            m_ImageZoom = ComputeImageZoom();
             var screen = m_Screen.transform;
-            screen.SetLocalPositionAndRotation(new Vector3(m_FrustumCenter.x * d, m_FrustumCenter.y * d, d), Quaternion.identity);
-            screen.localScale = new Vector3(m_FrustumSize.x * d, m_FrustumSize.y * d, 1f);
+            screen.SetLocalPositionAndRotation(
+                new Vector3(m_FrustumCenter.x * m_ImageZoom.x * d, m_FrustumCenter.y * m_ImageZoom.y * d, d), Quaternion.identity);
+            screen.localScale = new Vector3(m_FrustumSize.x * m_ImageZoom.x * d, m_FrustumSize.y * m_ImageZoom.y * d, 1f);
+        }
+
+        // The camera sees less than a viewer eye, and its image is wide where an eye is nearly square, so at
+        // true scale it is a thin window with a dark border above and below. This enlarges it about the
+        // middle: partway toward covering the eyes (m_Fill), then a little taller still (m_MaxStretch) to
+        // reach their height. Not in the single phone view, which keeps the true image.
+        Vector2 ComputeImageZoom()
+        {
+            if (m_Rig == null || m_Rig.IsMono || m_Fill <= 0f || !TryGetEyeFrustum())
+                return Vector2.one;
+
+            // The zoom that would cover the eyes on both axes, without changing the image's shape.
+            var cover = Mathf.Max(m_EyeSize.x / m_FrustumSize.x, m_EyeSize.y / m_FrustumSize.y);
+            var zoom = Mathf.Lerp(1f, Mathf.Max(1f, cover), m_Fill);
+            var stretch = Mathf.Clamp(m_EyeSize.y / (m_FrustumSize.y * zoom), 1f, m_MaxStretch);
+            return new Vector2(zoom, zoom * stretch);
+        }
+
+        // Both eyes' views together, from the viewer's lens field of view, the same one StereoRig draws with.
+        bool TryGetEyeFrustum()
+        {
+            if (m_HasEyeFrustum)
+                return true;
+
+            var screenSize = ScreenMetrics.GetScreenSizeMeters(out _);
+            if (screenSize.x <= 0f || screenSize.y <= 0f)
+                return false;
+
+            // Left eye: left, right, bottom, top, in radians.
+            var fov = new LensDistortion(m_Rig.Viewer, screenSize.x, screenSize.y).GetFieldOfView(Eye.Left);
+            var left = Mathf.Tan(fov.x);
+            var right = Mathf.Tan(fov.y);
+            var bottom = Mathf.Tan(fov.z);
+            var top = Mathf.Tan(fov.w);
+            // The right eye mirrors the left, so together they see this much to either side.
+            var half = Mathf.Max(left, right);
+            m_EyeSize = new Vector2(2f * half, top + bottom);
+            m_HasEyeFrustum = m_EyeSize.x > 0f && m_EyeSize.y > 0f;
+            if (m_HasEyeFrustum)
+                Debug.Log($"[Passthrough] Eye view {m_EyeSize.x:F2} x {m_EyeSize.y:F2} at unit distance, fill {m_Fill:F2}, max stretch {m_MaxStretch:F2}");
+            return m_HasEyeFrustum;
         }
     }
 }
