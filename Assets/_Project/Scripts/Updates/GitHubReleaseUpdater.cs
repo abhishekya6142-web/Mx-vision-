@@ -74,7 +74,7 @@ namespace CardboardXR.Updates
             m_Status = M3.Text("Status", m_Panel, "Checking for updates…", M3Theme.Type.BodyMedium,
                 new Vector2(0f, 22f), new Vector2(392f, 54f), M3Theme.OnSurfaceVariant);
             m_UpdateButton = M3.Button("Update", m_Panel, "Download & Install", M3Button.Variant.Filled,
-                new Vector2(-92f, -66f), UpdatePressed, "download", 184f);
+                new Vector2(-92f, -66f), UpdatePressed, "cloud_download", 184f);
             m_CloseButton = M3.Button("Close", m_Panel, "Later", M3Button.Variant.Tonal,
                 new Vector2(112f, -66f), ClosePanel, width: 112f);
             WorldUi.PlaceInFront(m_Panel, transform, distance, -8f);
@@ -159,9 +159,10 @@ namespace CardboardXR.Updates
                     m_DownloadUrl = apk.browser_download_url;
                     ShowMessage($"Version 0.1.{latestBuild} is available. Current version: {Application.version}.", false);
                     m_UpdateButton.Text = "Download & Install";
-                    m_UpdateButton.Icon = "download";
+                    m_UpdateButton.Icon = "cloud_download";
                     m_UpdateButton.Interactable = true;
                     m_CloseButton.Text = "Later";
+                    ShowPanel();
                 }
                 else if (showResult)
                 {
@@ -195,6 +196,11 @@ namespace CardboardXR.Updates
             m_UpdateButton.Icon = retry ? "refresh" : "check";
             m_UpdateButton.Interactable = retry;
             m_CloseButton.Text = "Close";
+            ShowPanel();
+        }
+
+        void ShowPanel()
+        {
             WorldUi.PlaceInFront(m_Panel, transform, 1.25f, -8f);
             if (!m_Panel.gameObject.activeSelf)
                 m_Panel.gameObject.SetActive(true);
