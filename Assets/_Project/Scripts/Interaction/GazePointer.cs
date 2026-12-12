@@ -16,7 +16,9 @@ namespace CardboardXR.Interaction
     // clickable objects behind them: in VR those are seen and the surfaces aren't, and in passthrough
     // they draw over the surfaces. Other virtual things behind a real surface, like a virtual room's
     // walls, stay hidden, so the surface can still be pointed at. Another ray, such as a tracked
-    // hand's, can point instead of the head (RayOverride).
+    // hand's, can point instead of the head (RayOverride). In the single phone view a finger can also
+    // press a button or clickable object directly: touching one points at it, and lifting the finger
+    // while still on it clicks it. A tap that lands on nothing clickable still clicks the gaze target.
     public class GazePointer : MonoBehaviour
     {
         [SerializeField] GazeReticle m_Reticle;
@@ -39,6 +41,9 @@ namespace CardboardXR.Interaction
         bool m_ClickCancelled;
         bool m_TapOnScreenUi;
         float m_PressTime;
+        // The phone view's camera and the ray through the finger, while a finger presses something.
+        Camera m_TouchCamera;
+        Ray? m_TouchRay;
 
         public UnityEvent OnHold => m_OnHold;
 
@@ -66,11 +71,13 @@ namespace CardboardXR.Interaction
         void OnDisable()
         {
             Release(click: false);
+            m_TouchRay = null;
             SetTarget(null, default);
         }
 
         void Update()
         {
+            FollowTouch();
             UpdateGaze();
             UpdateTrigger();
         }
@@ -79,14 +86,14 @@ namespace CardboardXR.Interaction
         // reticle onto it.
         public void UpdateGaze()
         {
-            var ray = RayOverride ?? new Ray(transform.position, transform.forward);
+            var ray = RayOverride ?? m_TouchRay ?? new Ray(transform.position, transform.forward);
             var found = Raycast(ray, out var result);
             SetTarget(found ? result.gameObject : null, result);
             TargetDistance = found ? result.distance : m_MaxDistance;
             if (m_Reticle == null)
                 return;
             // The reticle sits on the head's forward line, so it hides while another ray points.
-            var showReticle = !RayOverride.HasValue;
+            var showReticle = !RayOverride.HasValue && !m_TouchRay.HasValue;
             if (m_Reticle.gameObject.activeSelf != showReticle)
                 m_Reticle.gameObject.SetActive(showReticle);
             m_Reticle.SetTarget(TargetDistance, IsInteractive(m_Target));
@@ -155,9 +162,13 @@ namespace CardboardXR.Interaction
 
             if (pointer.press.wasPressedThisFrame)
             {
-                m_TapOnScreenUi = IsOverScreenUi(pointer.position.ReadValue());
+                var position = pointer.position.ReadValue();
+                m_TapOnScreenUi = IsOverScreenUi(position);
                 if (!m_TapOnScreenUi)
+                {
+                    BeginTouch(position);
                     TriggerDown();
+                }
             }
 
             if (m_Held && !m_ClickCancelled && Time.unscaledTime - m_PressTime >= m_HoldSeconds)
@@ -169,7 +180,47 @@ namespace CardboardXR.Interaction
             }
 
             if (pointer.press.wasReleasedThisFrame && !m_TapOnScreenUi)
+            {
                 TriggerUp();
+                m_TouchRay = null;
+            }
+        }
+
+        // In the single phone view, a press on something clickable points at it with the finger instead
+        // of the head. Elsewhere, and in the viewer, the tap stays the viewer's button.
+        void BeginTouch(Vector2 position)
+        {
+            m_TouchRay = null;
+            m_TouchCamera = PhoneCamera();
+            if (m_TouchCamera == null)
+                return;
+
+            var ray = m_TouchCamera.ScreenPointToRay(position);
+            if (!Raycast(ray, out var result) || !IsInteractive(result.gameObject))
+                return;
+
+            m_TouchRay = ray;
+            // Pick the touched target now, so this same frame's press goes to it.
+            UpdateGaze();
+        }
+
+        // The finger can slide off what it pressed, which then isn't clicked on release.
+        void FollowTouch()
+        {
+            var pointer = Pointer.current;
+            if (!m_TouchRay.HasValue || m_TouchCamera == null || pointer == null || !pointer.press.isPressed)
+                return;
+            m_TouchRay = m_TouchCamera.ScreenPointToRay(pointer.position.ReadValue());
+        }
+
+        // The camera that draws the whole screen in the single phone view; null through a viewer's lenses.
+        Camera PhoneCamera()
+        {
+            var eye = transform.Find("Mono Eye");
+            if (eye == null || !eye.gameObject.activeInHierarchy)
+                return null;
+            var phoneCamera = eye.GetComponent<Camera>();
+            return phoneCamera != null && phoneCamera.enabled ? phoneCamera : null;
         }
 
         // The nearest collider or GazeCanvas graphic along the ray, except that a real surface doesn't
