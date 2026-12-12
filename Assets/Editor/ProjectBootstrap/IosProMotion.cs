@@ -1,3 +1,4 @@
+#if UNITY_EDITOR_OSX
 using System.IO;
 using UnityEditor;
 using UnityEditor.Build;
@@ -7,11 +8,9 @@ using UnityEngine;
 
 namespace ProjectBootstrap
 {
-    // Info.plist settings Unity has no option for. Lets the app draw faster than 60 fps on a
-    // ProMotion iPhone, and shares its Documents folder so videos can be copied in. Without
-    // CADisableMinimumFrameDuration, CoreAnimation holds every app to a frame duration of 1/60 s
-    // however high Application.targetFrameRate is, and the iPhone 15 Pro's 120 Hz display goes to
-    // waste. Unity writes the key as false, so this sets it once the Xcode project exists.
+    // iOS-only post-build settings. This editor API is available in the macOS Unity Editor,
+    // where iOS Xcode projects can be built. Excluding it on Linux keeps Android CI builds
+    // from requiring the optional Unity iOS Build Support module.
     public class IosProMotion : IPostprocessBuildWithReport
     {
         public int callbackOrder => 0;
@@ -42,3 +41,4 @@ namespace ProjectBootstrap
         }
     }
 }
+#endif
