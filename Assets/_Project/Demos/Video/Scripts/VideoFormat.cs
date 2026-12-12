@@ -44,10 +44,8 @@ namespace CardboardXR.Demos.Video
         public static readonly VideoFormat[] All =
         {
             new(Projection.Full360, StereoLayout.Mono),
-            new(Projection.Full360, StereoLayout.TopBottom),
-            new(Projection.Half180, StereoLayout.SideBySide),
-            new(Projection.Half180, StereoLayout.Mono),
             new(Projection.Full360, StereoLayout.SideBySide),
+            new(Projection.Full360, StereoLayout.TopBottom),
         };
 
         public bool IsStereo => Layout != StereoLayout.Mono;
@@ -111,12 +109,11 @@ namespace CardboardXR.Demos.Video
 
         public override string ToString()
         {
-            var shape = Projection == Projection.Full360 ? "360" : "180";
             return Layout switch
             {
-                StereoLayout.SideBySide => $"{shape} 3D side by side",
-                StereoLayout.TopBottom => $"{shape} 3D top/bottom",
-                _ => $"{shape} 2D",
+                StereoLayout.SideBySide => "Cinema 3D side by side",
+                StereoLayout.TopBottom => "Cinema 3D top/bottom",
+                _ => "Cinema 2D",
             };
         }
     }
