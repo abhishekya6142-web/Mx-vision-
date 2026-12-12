@@ -25,6 +25,7 @@ namespace CardboardXR.Demos.Video
         readonly Material[] m_Materials = new Material[2];
         Mesh m_Full;
         Mesh m_Half;
+        Quaternion m_TheatreRotation = Quaternion.identity;
         GameObject m_ClickSurface;
 
         // A tap or pinch with the gaze on the video, rather than on a panel.
@@ -32,6 +33,7 @@ namespace CardboardXR.Demos.Video
 
         void Awake()
         {
+            // The former 360 sphere is now a large, flat cinema screen in a dark theatre.
             m_Full = BuildMesh(Projection.Full360, m_Radius);
             m_Half = BuildMesh(Projection.Half180, m_Radius);
             for (var eye = 0; eye < 2; eye++)
@@ -68,10 +70,19 @@ namespace CardboardXR.Demos.Video
         {
             var core = CoreServices.Instance;
             if (core != null)
-                transform.SetPositionAndRotation(core.Head.position, Quaternion.identity);
+                transform.SetPositionAndRotation(core.Head.position, m_TheatreRotation);
         }
 
-        // Shows the texture in the format, or hides the sphere for null.
+        // Align the cinema room to the direction the viewer faces when the app opens.
+        public void SetTheatreOrientation(Transform head)
+        {
+            var forward = Vector3.ProjectOnPlane(head.forward, Vector3.up);
+            if (forward.sqrMagnitude > 1e-4f)
+                m_TheatreRotation = Quaternion.LookRotation(forward.normalized, Vector3.up);
+            transform.rotation = m_TheatreRotation;
+        }
+
+        // Shows the texture on the cinema screen, or hides it for null.
         public void Show(Texture texture, VideoFormat format)
         {
             m_ClickSurface.SetActive(texture != null);
@@ -109,49 +120,31 @@ namespace CardboardXR.Demos.Video
         // texture doesn't wrap backwards across one strip.
         public static Mesh BuildMesh(Projection projection, float radius)
         {
-            var half = projection == Projection.Half180;
-            var segments = half ? k_Segments / 2 : k_Segments;
-            var span = half ? Mathf.PI : 2f * Mathf.PI;
-            var vertices = new Vector3[(k_Rings + 1) * (segments + 1)];
-            var uvs = new Vector2[vertices.Length];
-            for (var ring = 0; ring <= k_Rings; ring++)
+            // A 16:9 screen at the front of the theatre. Keep separate meshes for the two
+            // projection modes so existing scene references and format switching remain safe.
+            var width = radius * 1.8f;
+            var height = width * 9f / 16f;
+            var z = radius;
+            var vertices = new[]
             {
-                var latitude = -Mathf.PI / 2f + Mathf.PI * ring / k_Rings;
-                for (var segment = 0; segment <= segments; segment++)
-                {
-                    var longitude = -span / 2f + span * segment / segments;
-                    var index = ring * (segments + 1) + segment;
-                    vertices[index] = Direction(longitude, latitude) * radius;
-                    uvs[index] = Uv(longitude, latitude, projection);
-                }
-            }
-
-            var triangles = new int[k_Rings * segments * 6];
-            var t = 0;
-            for (var ring = 0; ring < k_Rings; ring++)
+                new Vector3(-width / 2f, -height / 2f, z),
+                new Vector3(-width / 2f,  height / 2f, z),
+                new Vector3( width / 2f,  height / 2f, z),
+                new Vector3( width / 2f, -height / 2f, z),
+            };
+            var uvs = new[]
             {
-                for (var segment = 0; segment < segments; segment++)
-                {
-                    var a = ring * (segments + 1) + segment;
-                    var b = a + segments + 1;
-                    // Clockwise as seen from the center, which Unity draws as the front.
-                    triangles[t++] = a;
-                    triangles[t++] = b;
-                    triangles[t++] = a + 1;
-                    triangles[t++] = a + 1;
-                    triangles[t++] = b;
-                    triangles[t++] = b + 1;
-                }
-            }
-
+                new Vector2(0f, 0f), new Vector2(0f, 1f),
+                new Vector2(1f, 1f), new Vector2(1f, 0f),
+            };
             var mesh = new Mesh
             {
-                name = half ? "Video Hemisphere" : "Video Sphere",
-                indexFormat = UnityEngine.Rendering.IndexFormat.UInt32,
+                name = projection == Projection.Full360 ? "Theatre Screen" : "Theatre Screen 180 Format",
                 vertices = vertices,
                 uv = uvs,
-                triangles = triangles,
+                triangles = new[] { 0, 1, 2, 0, 2, 3 },
             };
+            mesh.RecalculateNormals();
             mesh.RecalculateBounds();
             return mesh;
         }
