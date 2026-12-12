@@ -33,7 +33,7 @@ namespace CardboardXR.Demos.Video
         // The repository's placeholders. Any other videos in StreamingAssets (Tools/make_videos.sh copies
         // your own in for local builds) come first.
         [Tooltip("Videos in StreamingAssets, offered first, so there's something to watch without copying any.")]
-        [SerializeField] string[] m_Bundled = { "Sample_360.mp4", "Sample_180_sbs.mp4" };
+        [SerializeField] string[] m_Bundled = { };
 
         CoreServices m_Core;
         VideoPlayer m_Player;
