@@ -38,6 +38,8 @@ namespace CardboardXR.Demos.Video
         CoreServices m_Core;
         VideoPlayer m_Player;
         RenderTexture m_Texture;
+        GameObject m_TheatreRoot;
+        Material m_TheatreMaterial;
         List<VideoEntry> m_Library = new();
         int m_Current = -1;
         int m_Wanted = -1;
@@ -76,6 +78,8 @@ namespace CardboardXR.Demos.Video
             m_Player.errorReceived += OnError;
             m_Player.frameDropped += OnFrameDropped;
             m_Sphere.Clicked += OnVideoClicked;
+            m_Sphere.SetTheatreOrientation(m_Core.Head);
+            BuildTheatre();
 
             BuildPanel();
             Refresh();
@@ -92,7 +96,57 @@ namespace CardboardXR.Demos.Video
             m_Sphere.Clicked -= OnVideoClicked;
             m_Player.Stop();
             m_Sphere.Show(null, default);
+            if (m_TheatreRoot != null)
+                Destroy(m_TheatreRoot);
+            if (m_TheatreMaterial != null)
+                Destroy(m_TheatreMaterial);
             ReleaseTexture();
+        }
+
+        void BuildTheatre()
+        {
+            // A simple, seat-free cinema room. The viewer is at the centre; all surfaces are
+            // matte black so the movie screen remains the visual focus.
+            m_TheatreRoot = new GameObject("MX Vision Dolby Theatre");
+            m_TheatreRoot.transform.SetParent(m_Sphere.transform, false);
+
+            var shader = Shader.Find("Universal Render Pipeline/Unlit") ??
+                         Shader.Find("Unlit/Color") ?? Shader.Find("Standard");
+            m_TheatreMaterial = new Material(shader) { name = "Theatre Matte Black" };
+            m_TheatreMaterial.color = new Color(0.006f, 0.007f, 0.012f, 1f);
+
+            CreateTheatreBox("Floor", new Vector3(0f, -4.2f, 3f), new Vector3(31f, 0.35f, 34f));
+            CreateTheatreBox("Ceiling", new Vector3(0f, 10.5f, 3f), new Vector3(31f, 0.35f, 34f));
+            CreateTheatreBox("Left Wall", new Vector3(-15.3f, 3.1f, 3f), new Vector3(0.35f, 14.5f, 34f));
+            CreateTheatreBox("Right Wall", new Vector3(15.3f, 3.1f, 3f), new Vector3(0.35f, 14.5f, 34f));
+            CreateTheatreBox("Back Wall", new Vector3(0f, 3.1f, -14f), new Vector3(31f, 14.5f, 0.35f));
+            CreateTheatreBox("Front Wall", new Vector3(0f, 3.1f, 20f), new Vector3(31f, 14.5f, 0.35f));
+
+            var logoObject = new GameObject("DOLBY Wall Logo");
+            logoObject.transform.SetParent(m_TheatreRoot.transform, false);
+            logoObject.transform.localPosition = new Vector3(0f, -5.35f, 7.9f);
+            var logo = logoObject.AddComponent<TextMesh>();
+            logo.text = "DOLBY";
+            logo.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            logo.fontSize = 96;
+            logo.characterSize = 0.045f;
+            logo.anchor = TextAnchor.MiddleCenter;
+            logo.alignment = TextAlignment.Center;
+            logo.color = new Color(0.88f, 0.89f, 0.93f, 1f);
+        }
+
+        void CreateTheatreBox(string name, Vector3 position, Vector3 scale)
+        {
+            var box = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.name = name;
+            box.transform.SetParent(m_TheatreRoot.transform, false);
+            box.transform.localPosition = position;
+            box.transform.localScale = scale;
+            var collider = box.GetComponent<Collider>();
+            if (collider != null)
+                Destroy(collider);
+            var renderer = box.GetComponent<Renderer>();
+            renderer.sharedMaterial = m_TheatreMaterial;
         }
 
         void OnDestroy() => ReleaseTexture();
