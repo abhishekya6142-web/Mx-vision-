@@ -42,27 +42,29 @@ namespace CardboardXR.Updates
         bool m_Downloading;
         bool m_Started;
         long m_DownloadId;
+        int m_LatestBuild;
 
         void Start()
         {
             BuildPanel();
             m_Started = true;
-            StartCoroutine(CheckForUpdate(false));
+            // Every launch looks, so a build published a minute ago is offered right away.
+            StartCoroutine(CheckForUpdate(false, true));
         }
 
         void OnApplicationFocus(bool focused)
         {
             if (!focused || !m_Started || m_Checking || m_Downloading)
                 return;
-            if (ShouldCheck(false))
-                StartCoroutine(CheckForUpdate(false));
+            if (ShouldCheck())
+                StartCoroutine(CheckForUpdate(false, false));
         }
 
         public void CheckNow()
         {
             if (m_Checking || m_Downloading)
                 return;
-            StartCoroutine(CheckForUpdate(true));
+            StartCoroutine(CheckForUpdate(true, true));
         }
 
         void BuildPanel()
@@ -81,19 +83,18 @@ namespace CardboardXR.Updates
             m_Panel.gameObject.SetActive(false);
         }
 
-        bool ShouldCheck(bool force)
+        // Coming back to the app looks again only after a while, so it doesn't pop up all the time.
+        bool ShouldCheck()
         {
-            if (force)
-                return true;
             var previous = PlayerPrefs.GetString(k_LastCheckKey, "");
             if (!DateTime.TryParse(previous, null, System.Globalization.DateTimeStyles.RoundtripKind, out var last))
                 return true;
             return DateTime.UtcNow - last.ToUniversalTime() >= TimeSpan.FromHours(k_CheckIntervalHours);
         }
 
-        IEnumerator CheckForUpdate(bool showResult)
+        IEnumerator CheckForUpdate(bool showResult, bool ignoreInterval)
         {
-            if (m_Checking || !ShouldCheck(showResult))
+            if (m_Checking || (!ignoreInterval && !ShouldCheck()))
                 yield break;
 
             m_Checking = true;
@@ -157,6 +158,7 @@ namespace CardboardXR.Updates
                 if (latestBuild > currentBuild)
                 {
                     m_DownloadUrl = apk.browser_download_url;
+                    m_LatestBuild = latestBuild;
                     ShowMessage($"Version 0.1.{latestBuild} is available. Current version: {Application.version}.", false);
                     m_UpdateButton.Text = "Download & Install";
                     m_UpdateButton.Icon = "cloud_download";
@@ -259,7 +261,10 @@ namespace CardboardXR.Updates
                 request.Call<AndroidJavaObject>("setDescription", "Downloading the latest MX Vision APK");
                 request.Call<AndroidJavaObject>("setMimeType", k_MimeType);
                 request.Call<AndroidJavaObject>("setNotificationVisibility", 1);
-                request.Call<AndroidJavaObject>("setDestinationInExternalFilesDir", activity, "Download", "MxVision-update.apk");
+                DeleteOldDownloads(activity);
+                // A new name each build: DownloadManager refuses to write over a file that already exists.
+                request.Call<AndroidJavaObject>("setDestinationInExternalFilesDir", activity, "Download",
+                    "MxVision-update-" + m_LatestBuild + ".apk");
 
                 m_DownloadId = manager.Call<long>("enqueue", request);
                 m_Downloading = true;
@@ -270,12 +275,43 @@ namespace CardboardXR.Updates
             }
             catch (Exception exception)
             {
-                m_Downloading = false;
-                m_UpdateButton.Interactable = true;
-                m_UpdateButton.Text = "Try Again";
-                m_Status.text = "Could not start the APK download. Please try again.";
-                Debug.LogError($"[Updater] Android download failed to start: {exception}");
+                HandoffFailed(exception);
             }
+        }
+
+        // Clears the APKs of earlier updates, so they don't pile up in the app's storage.
+        static void DeleteOldDownloads(AndroidJavaObject activity)
+        {
+            try
+            {
+                using var folder = activity.Call<AndroidJavaObject>("getExternalFilesDir", "Download");
+                if (folder == null)
+                    return;
+                var path = folder.Call<string>("getAbsolutePath");
+                foreach (var file in System.IO.Directory.GetFiles(path, "MxVision-update*.apk"))
+                    System.IO.File.Delete(file);
+            }
+            catch (Exception exception)
+            {
+                Debug.LogWarning($"[Updater] Couldn't clear old update files: {exception.Message}");
+            }
+        }
+
+        // If the in-app download or installer can't start, the browser takes the same link instead:
+        // Chrome downloads the APK and Android offers to install it from there.
+        void HandoffFailed(Exception exception)
+        {
+            m_Downloading = false;
+            m_UpdateButton.Interactable = true;
+            m_UpdateButton.Text = "Try Again";
+            Debug.LogError($"[Updater] Download/install handoff failed: {exception}");
+            if (string.IsNullOrWhiteSpace(m_DownloadUrl))
+            {
+                m_Status.text = "The update could not be started. Please try again.";
+                return;
+            }
+            m_Status.text = "Opening the download in your browser instead. Install the APK from there.";
+            Application.OpenURL(m_DownloadUrl);
         }
 
         IEnumerator WatchDownload()
@@ -284,53 +320,54 @@ namespace CardboardXR.Updates
             while (Time.realtimeSinceStartup - startedAt < 1800f)
             {
                 yield return new WaitForSecondsRealtime(1f);
+
+                var finished = false;
                 try
                 {
                     using var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
                     using var activity = player.GetStatic<AndroidJavaObject>("currentActivity");
                     using var manager = activity.Call<AndroidJavaObject>("getSystemService", "download");
                     using var query = new AndroidJavaObject("android.app.DownloadManager$Query");
-                    query.Call<AndroidJavaObject>("setFilterById", m_DownloadId);
+                    query.Call<AndroidJavaObject>("setFilterById", new long[] { m_DownloadId });
                     using var cursor = manager.Call<AndroidJavaObject>("query", query);
 
-                    if (cursor == null || !cursor.Call<bool>("moveToFirst"))
-                        continue;
-
-                    var statusColumn = cursor.Call<int>("getColumnIndex", "status");
-                    var status = cursor.Call<int>("getInt", statusColumn);
-                    if (status == 8)
+                    if (cursor != null && cursor.Call<bool>("moveToFirst"))
                     {
-                        using var downloadedUri = manager.Call<AndroidJavaObject>("getUriForDownloadedFile", m_DownloadId);
-                        if (downloadedUri == null)
-                            throw new InvalidOperationException("Android did not return the downloaded APK URI.");
+                        var statusColumn = cursor.Call<int>("getColumnIndex", "status");
+                        var status = cursor.Call<int>("getInt", statusColumn);
+                        if (status == 8)
+                        {
+                            using var downloadedUri = manager.Call<AndroidJavaObject>("getUriForDownloadedFile", m_DownloadId);
+                            if (downloadedUri == null)
+                                throw new InvalidOperationException("Android did not return the downloaded APK URI.");
 
-                        using var intent = new AndroidJavaObject("android.content.Intent", "android.intent.action.VIEW");
-                        intent.Call<AndroidJavaObject>("setDataAndType", downloadedUri, k_MimeType);
-                        intent.Call<AndroidJavaObject>("addFlags", 0x00000001 | 0x10000000);
-                        activity.Call("startActivity", intent);
+                            using var intent = new AndroidJavaObject("android.content.Intent", "android.intent.action.VIEW");
+                            intent.Call<AndroidJavaObject>("setDataAndType", downloadedUri, k_MimeType);
+                            intent.Call<AndroidJavaObject>("addFlags", 0x00000001 | 0x10000000);
+                            activity.Call("startActivity", intent);
 
-                        m_Downloading = false;
-                        m_UpdateButton.Text = "Installer opened";
-                        m_Status.text = "Confirm installation in the Android installer to finish updating MX Vision.";
-                        yield break;
-                    }
-
-                    if (status == 16)
-                    {
-                        var reasonColumn = cursor.Call<int>("getColumnIndex", "reason");
-                        var reason = cursor.Call<int>("getInt", reasonColumn);
-                        throw new InvalidOperationException("Android DownloadManager failed with reason " + reason + ".");
+                            m_Downloading = false;
+                            m_UpdateButton.Interactable = true;
+                            m_UpdateButton.Text = "Open installer";
+                            m_Status.text = "Confirm installation in the Android installer to finish updating MX Vision.";
+                            finished = true;
+                        }
+                        else if (status == 16)
+                        {
+                            var reasonColumn = cursor.Call<int>("getColumnIndex", "reason");
+                            var reason = cursor.Call<int>("getInt", reasonColumn);
+                            throw new InvalidOperationException("Android DownloadManager failed with reason " + reason + ".");
+                        }
                     }
                 }
                 catch (Exception exception)
                 {
-                    m_Downloading = false;
-                    m_UpdateButton.Interactable = true;
-                    m_UpdateButton.Text = "Try Again";
-                    m_Status.text = "The APK download or installer could not be opened. Please retry.";
-                    Debug.LogError($"[Updater] Download/install handoff failed: {exception}");
-                    yield break;
+                    HandoffFailed(exception);
+                    finished = true;
                 }
+
+                if (finished)
+                    yield break;
             }
 
             m_Downloading = false;
