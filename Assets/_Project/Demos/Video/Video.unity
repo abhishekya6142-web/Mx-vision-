@@ -149,7 +149,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: CardboardXR.Demos.Video::CardboardXR.Demos.Video.VideoSphere
   m_Material: {fileID: 2100000, guid: fb9307f4d21324f79b6b4ba2867544ad, type: 2}
-  m_Radius: 15
+  m_Radius: 8
 --- !u!4 &702426232
 Transform:
   m_ObjectHideFlags: 0
