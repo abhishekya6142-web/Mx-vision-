@@ -1,6 +1,9 @@
 name: Build APK
 on: workflow_dispatch
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,6 +25,33 @@ jobs:
           key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-Android-
 
+      - name: Make the signing key once
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "Add the secret KEYSTORE_PASSWORD first"
+            exit 1
+          fi
+          if [ ! -f signing/release.keystore ]; then
+            mkdir -p signing
+            keytool -genkeypair -storetype PKCS12 -keystore signing/release.keystore \
+              -alias cardboardxr -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEYSTORE_PASSWORD" \
+              -dname "CN=Mx-vision"
+            git config user.name "github-actions"
+            git config user.email "actions@github.com"
+            git add signing/release.keystore
+            git commit -m "Add signing key"
+            git push origin HEAD:${{ github.ref_name }}
+          fi
+
+      - name: Stamp version with the build number
+        run: |
+          sed -i "s/^  bundleVersion: .*/  bundleVersion: 0.1.${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
+          sed -i "s/^  AndroidBundleVersionCode: .*/  AndroidBundleVersionCode: ${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
+          grep -n "bundleVersion\|AndroidBundleVersionCode" ProjectSettings/ProjectSettings.asset
+
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -32,6 +62,27 @@ jobs:
           targetPlatform: Android
           buildMethod: ProjectBootstrap.StereoBuilder.BuildAndroid
           allowDirtyBuild: true
+
+      - name: Sign the APK with the fixed key
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+        run: |
+          APKSIGNER=$(ls -d $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -1)
+          "$APKSIGNER" sign --ks signing/release.keystore \
+            --ks-key-alias cardboardxr \
+            --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+            --out Mx-vision.apk Builds/CardboardXR.apk
+          "$APKSIGNER" verify --print-certs Mx-vision.apk
+
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="build-${{ github.run_number }}"
+          gh release create "$TAG" Mx-vision.apk \
+            --title "Build ${{ github.run_number }}" \
+            --notes "Automatic build" --latest \
+            || gh release upload "$TAG" Mx-vision.apk --clobber
 
       - name: Upload Unity Editor and compiler logs
         if: always()
