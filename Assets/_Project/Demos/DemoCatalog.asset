@@ -29,10 +29,10 @@ MonoBehaviour:
       KeepPlacedObjects: 0
       HideCorePanel: 0
   - Id: video
-    Title: 360 Video
-    Description: Watch 360 and VR180 videos, 2D or 3D, all around you. Tap the video for the controls. Plays videos copied to the phone or linked from Google Drive.
-    Tagline: 360 and VR180 videos all around you
-    Icon: 360
+    Title: 360 Theatre
+    Description: Watch your movies on a large cinema screen from the centre of a dark, seat-free theatre. Choose videos from your phone or Google Drive and use the built-in media controls.
+    Tagline: Your own private cinema in MX Vision
+    Icon: movie
     Tint: {r: 0.7, g: 0.25, b: 0.29, a: 1}
     ScenePath: Assets/_Project/Demos/Video/Video.unity
     Requirements:
