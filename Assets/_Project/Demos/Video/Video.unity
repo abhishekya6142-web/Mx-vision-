@@ -196,9 +196,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: CardboardXR.Demos.Video::CardboardXR.Demos.Video.VideoDemo
   m_Sphere: {fileID: 702426231}
-  m_Bundled:
-  - Sample_360.mp4
-  - Sample_180_sbs.mp4
+  m_Bundled: []
 --- !u!328 &928937222
 VideoPlayer:
   m_ObjectHideFlags: 0
