@@ -3,6 +3,7 @@ using CardboardXR.Hands;
 using CardboardXR.Interaction;
 using CardboardXR.Stereo;
 using CardboardXR.UI;
+using CardboardXR.Updates;
 using Unity.InferenceEngine;
 using TMPro;
 using Unity.XR.CoreUtils;
@@ -238,6 +239,9 @@ namespace ProjectBootstrap
             BuildHands(origin, fusion, poseSource, arCamera, passthrough, unlit);
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
+            var updater = head.AddComponent<GitHubReleaseUpdater>();
+            M3.IconButton("Check Updates", panel, "refresh", M3Button.Variant.Tonal,
+                new Vector2(266f, 0f), updater.CheckNow, 48f);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
             BuildPassthrough(passthrough, fusion, rig, arCamera, passthroughToggle, passthroughShader);
