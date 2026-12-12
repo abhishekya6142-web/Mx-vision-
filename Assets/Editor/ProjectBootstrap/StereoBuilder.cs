@@ -240,8 +240,8 @@ namespace ProjectBootstrap
             ArrangeToolbar(panel, toolbar);
             var settings = BuildSettings(origin, fusion, panel);
             var updater = head.AddComponent<GitHubReleaseUpdater>();
-            M3.IconButton("Check Updates", panel, "refresh", M3Button.Variant.Tonal,
-                new Vector2(266f, 0f), updater.CheckNow, 48f);
+            ToolbarItem(panel, "Updates", "refresh", "Updates", updater.CheckNow)
+                .transform.localPosition = new Vector3(266f, 0f, 0f);
             BuildLibrary(panel, demos, settings, toolbar[0], catalog);
             BuildArDebugView(origin, rig, fusion, boundary, arCamera, arViewOnly);
             BuildPassthrough(passthrough, fusion, rig, arCamera, passthroughToggle, passthroughShader);
