@@ -127,7 +127,7 @@ namespace CardboardXR.Demos.Video
             logoObject.transform.localPosition = new Vector3(0f, -5.35f, 7.9f);
             var logo = logoObject.AddComponent<TextMesh>();
             logo.text = "DOLBY";
-            logo.font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+            logo.font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             logo.fontSize = 96;
             logo.characterSize = 0.045f;
             logo.anchor = TextAnchor.MiddleCenter;
