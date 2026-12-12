@@ -70,7 +70,8 @@ namespace CardboardXR.Updates
         void BuildPanel()
         {
             const float distance = 1.25f;
-            m_Panel = WorldUi.Panel("MX Vision Update", transform, new Vector2(440f, 216f), distance);
+            var anchor = new GameObject("MX Vision Update Anchor").transform;
+m_Panel = WorldUi.Panel("MX Vision Update", anchor, new Vector2(440f, 216f), distance);
             M3.Text("Title", m_Panel, "MX Vision Update", M3Theme.Type.HeadlineSmall,
                 new Vector2(0f, 70f), new Vector2(392f, 36f));
             m_Status = M3.Text("Status", m_Panel, "Checking for updates…", M3Theme.Type.BodyMedium,
