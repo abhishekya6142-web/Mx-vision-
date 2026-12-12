@@ -33,7 +33,7 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ hashFiles('Assets/**', 'Packages/**', 'ProjectSettings/**') }}
+          key: Library-Android-${{ hashFiles('Packages/**', 'ProjectSettings/**') }}
           restore-keys: Library-Android-
 
       - name: Make the signing key once
@@ -95,21 +95,12 @@ jobs:
             --notes "Automatic build" --latest \
             || gh release upload "$TAG" Mx-vision.apk --clobber
 
-      - name: Upload Unity Editor and compiler logs
-        if: always()
+      - name: Upload Unity logs if the build failed
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
           name: unity-editor-log
           path: |
             Builds/Logs/Editor.log
             Library/Bee/bee_backend.log
-          if-no-files-found: warn
-
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: apk
-          path: |
-            Builds/CardboardXR.apk
-            build/Android
           if-no-files-found: warn
