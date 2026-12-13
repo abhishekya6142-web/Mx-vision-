@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: build-apk
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,8 +33,8 @@ jobs:
       - uses: actions/cache@v4
         with:
           path: Library
-          key: Library-Android-${{ hashFiles('Packages/**', 'ProjectSettings/**') }}
-          restore-keys: Library-Android-
+          key: Library-Android-v2-${{ hashFiles('Packages/**', 'ProjectSettings/**') }}
+          restore-keys: Library-Android-v2-
 
       - name: Make the signing key once
         env:
@@ -57,31 +57,22 @@ jobs:
             git push origin HEAD:${{ github.ref_name }}
           fi
 
-      - name: Capture runner diagnostics before Unity build
-        shell: bash
+      - name: Stamp version with the build number
         run: |
-          mkdir -p diagnostics
-          {
-            echo "===== PRE-BUILD RUNNER DIAGNOSTICS ====="
-            date -u
-            echo "--- memory ---"
-            free -h || true
-            echo "--- disk ---"
-            df -h || true
-            echo "--- shared memory ---"
-            df -h /dev/shm || true
-            echo "--- CPU ---"
-            nproc || true
-            echo "--- cgroup memory limits ---"
-            for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.oom_control; do
-              if [ -r "$f" ]; then
-                echo "### $f"
-                cat "$f" || true
-              fi
-            done
-            echo "--- disk space for workspace ---"
-            df -h "$GITHUB_WORKSPACE" || true
-          } 2>&1 | tee diagnostics/pre-build.txt
+          sed -i "s/^  bundleVersion: .*/  bundleVersion: 0.1.${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
+          sed -i "s/^  AndroidBundleVersionCode: .*/  AndroidBundleVersionCode: ${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
+          grep -n "bundleVersion\|AndroidBundleVersionCode" ProjectSettings/ProjectSettings.asset
+
+      - name: Free disk space and add swap
+        run: |
+          sudo rm -rf /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo swapoff -a || true
+          sudo fallocate -l 10G /mnt/swapfile
+          sudo chmod 600 /mnt/swapfile
+          sudo mkswap /mnt/swapfile
+          sudo swapon /mnt/swapfile
+          free -h
+          df -h / /mnt
 
       - uses: game-ci/unity-builder@v4
         env:
@@ -92,9 +83,6 @@ jobs:
           unityVersion: 6000.6.8f1
           targetPlatform: Android
           buildMethod: ProjectBootstrap.StereoBuilder.BuildAndroid
-          versioning: Custom
-          version: 0.1.${{ github.run_number }}
-          androidVersionCode: ${{ github.run_number }}
           allowDirtyBuild: true
 
       - name: Sign the APK with the fixed key
@@ -118,50 +106,19 @@ jobs:
             --notes "Automatic build" --latest \
             || gh release upload "$TAG" Mx-vision.apk --clobber
 
-      - name: Capture diagnostics after Unity build failure
+      - name: Show memory evidence if the build failed
         if: failure()
-        shell: bash
         run: |
-          mkdir -p diagnostics
-          {
-            echo "===== POST-FAILURE RUNNER DIAGNOSTICS ====="
-            date -u
-            echo "--- memory ---"
-            free -h || true
-            echo "--- disk ---"
-            df -h || true
-            echo "--- shared memory ---"
-            df -h /dev/shm || true
-            echo "--- cgroup memory limits and OOM counters ---"
-            for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.oom_control; do
-              if [ -r "$f" ]; then
-                echo "### $f"
-                cat "$f" || true
-              fi
-            done
-            echo "--- memory pressure ---"
-            for f in /proc/pressure/memory /proc/meminfo; do
-              if [ -r "$f" ]; then
-                echo "### $f"
-                cat "$f" || true
-              fi
-            done
-            echo "--- recent kernel messages (may be restricted) ---"
-            dmesg --ctime 2>&1 | tail -n 120 || true
-            echo "--- top processes ---"
-            ps aux --sort=-%mem | head -n 30 || true
-            echo "--- Unity and Bee log files found ---"
-            find . -type f \( -name 'Editor.log' -o -name 'bee_backend.log' -o -name '*.log' \) -not -path './.git/*' -print 2>/dev/null | head -n 200 || true
-          } 2>&1 | tee diagnostics/post-failure.txt
+          free -h
+          sudo dmesg | grep -i -E "out of memory|oom-kill|killed process" | tail -20 || true
+          docker ps -a --format "{{.ID}} {{.Status}}" | head -5 || true
 
-      - name: Upload build diagnostics and Unity logs
-        if: always()
+      - name: Upload Unity logs if the build failed
+        if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: mx-vision-build-diagnostics-${{ github.run_number }}
+          name: unity-editor-log
           path: |
-            diagnostics/**
-            **/Editor.log
-            **/bee_backend.log
+            Builds/Logs/Editor.log
+            Library/Bee/bee_backend.log
           if-no-files-found: warn
-          retention-days: 14
