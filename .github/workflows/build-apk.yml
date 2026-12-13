@@ -57,6 +57,32 @@ jobs:
             git push origin HEAD:${{ github.ref_name }}
           fi
 
+      - name: Capture runner diagnostics before Unity build
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          {
+            echo "===== PRE-BUILD RUNNER DIAGNOSTICS ====="
+            date -u
+            echo "--- memory ---"
+            free -h || true
+            echo "--- disk ---"
+            df -h || true
+            echo "--- shared memory ---"
+            df -h /dev/shm || true
+            echo "--- CPU ---"
+            nproc || true
+            echo "--- cgroup memory limits ---"
+            for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.oom_control; do
+              if [ -r "$f" ]; then
+                echo "### $f"
+                cat "$f" || true
+              fi
+            done
+            echo "--- disk space for workspace ---"
+            df -h "$GITHUB_WORKSPACE" || true
+          } 2>&1 | tee diagnostics/pre-build.txt
+
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -92,12 +118,50 @@ jobs:
             --notes "Automatic build" --latest \
             || gh release upload "$TAG" Mx-vision.apk --clobber
 
-      - name: Upload Unity logs if the build failed
+      - name: Capture diagnostics after Unity build failure
         if: failure()
+        shell: bash
+        run: |
+          mkdir -p diagnostics
+          {
+            echo "===== POST-FAILURE RUNNER DIAGNOSTICS ====="
+            date -u
+            echo "--- memory ---"
+            free -h || true
+            echo "--- disk ---"
+            df -h || true
+            echo "--- shared memory ---"
+            df -h /dev/shm || true
+            echo "--- cgroup memory limits and OOM counters ---"
+            for f in /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory/memory.limit_in_bytes /sys/fs/cgroup/memory/memory.oom_control; do
+              if [ -r "$f" ]; then
+                echo "### $f"
+                cat "$f" || true
+              fi
+            done
+            echo "--- memory pressure ---"
+            for f in /proc/pressure/memory /proc/meminfo; do
+              if [ -r "$f" ]; then
+                echo "### $f"
+                cat "$f" || true
+              fi
+            done
+            echo "--- recent kernel messages (may be restricted) ---"
+            dmesg --ctime 2>&1 | tail -n 120 || true
+            echo "--- top processes ---"
+            ps aux --sort=-%mem | head -n 30 || true
+            echo "--- Unity and Bee log files found ---"
+            find . -type f \( -name 'Editor.log' -o -name 'bee_backend.log' -o -name '*.log' \) -not -path './.git/*' -print 2>/dev/null | head -n 200 || true
+          } 2>&1 | tee diagnostics/post-failure.txt
+
+      - name: Upload build diagnostics and Unity logs
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: unity-editor-log
+          name: mx-vision-build-diagnostics-${{ github.run_number }}
           path: |
-            Builds/Logs/Editor.log
-            Library/Bee/bee_backend.log
+            diagnostics/**
+            **/Editor.log
+            **/bee_backend.log
           if-no-files-found: warn
+          retention-days: 14
