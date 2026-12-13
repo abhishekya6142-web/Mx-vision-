@@ -22,7 +22,8 @@ namespace CardboardXR.Demos.Video
     }
 
     // Finds the videos to offer: the ones bundled with the app, files the user copied into the
-    // Videos folder, and Google Drive links listed in videos.txt in that folder.
+    // Videos folder, Google Drive links listed in videos.txt in that folder, and, on Android, every
+    // video on the phone (the media store), newest first, once the user allows access to videos.
     //   Android: /storage/emulated/0/Android/data/com.brenpoly.cardboardxr/files/Videos
     //            (adb push beach_360.mp4 there; no storage permission needed)
     //   iPhone:  the app's Documents/Videos, which Finder (the phone's Files tab) and the Files app
@@ -80,6 +81,95 @@ namespace CardboardXR.Demos.Video
             {
                 Debug.LogWarning($"[Video] Couldn't read {VideoFolder}: {e.Message}");
             }
+
+            var phone = PhoneVideos();
+            Debug.Log($"[Video] {phone.Count} videos found on the phone");
+            entries.AddRange(phone);
+            return entries;
+        }
+
+        // Whether the app may read the phone's videos. Always true off Android.
+        public static bool HasMediaAccess()
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            return UnityEngine.Android.Permission.HasUserAuthorizedPermission(MediaPermission());
+#else
+            return true;
+#endif
+        }
+
+        // Asks Android for access to the phone's videos, if it isn't granted yet, and calls granted when
+        // it is (at once if it already is). The callback may arrive on another thread.
+        public static void RequestMediaAccess(Action granted)
+        {
+#if UNITY_ANDROID && !UNITY_EDITOR
+            var permission = MediaPermission();
+            if (UnityEngine.Android.Permission.HasUserAuthorizedPermission(permission))
+            {
+                granted?.Invoke();
+                return;
+            }
+            var callbacks = new UnityEngine.Android.PermissionCallbacks();
+            callbacks.PermissionGranted += _ => granted?.Invoke();
+            UnityEngine.Android.Permission.RequestUserPermission(permission, callbacks);
+#else
+            granted?.Invoke();
+#endif
+        }
+
+#if UNITY_ANDROID && !UNITY_EDITOR
+        // Android 13 split the old storage permission by kind of media.
+        static string MediaPermission()
+        {
+            using var version = new AndroidJavaClass("android.os.Build$VERSION");
+            return version.GetStatic<int>("SDK_INT") >= 33
+                ? "android.permission.READ_MEDIA_VIDEO"
+                : "android.permission.READ_EXTERNAL_STORAGE";
+        }
+#endif
+
+        // Every video the phone's media store knows, newest first: camera, downloads, WhatsApp, any folder.
+        static List<VideoEntry> PhoneVideos()
+        {
+            var entries = new List<VideoEntry>();
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (!HasMediaAccess())
+                return entries;
+
+            try
+            {
+                using var unityPlayer = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                using var activity = unityPlayer.GetStatic<AndroidJavaObject>("currentActivity");
+                using var resolver = activity.Call<AndroidJavaObject>("getContentResolver");
+                using var media = new AndroidJavaClass("android.provider.MediaStore$Video$Media");
+                using var uri = media.GetStatic<AndroidJavaObject>("EXTERNAL_CONTENT_URI");
+                using var cursor = resolver.Call<AndroidJavaObject>("query", uri, new[] { "_data", "_display_name" },
+                    "_data IS NOT NULL", new string[0], "date_added DESC");
+                if (cursor == null)
+                    return entries;
+
+                while (cursor.Call<bool>("moveToNext"))
+                {
+                    var path = cursor.Call<string>("getString", 0);
+                    if (string.IsNullOrEmpty(path))
+                        continue;
+                    var name = cursor.Call<string>("getString", 1);
+                    if (string.IsNullOrEmpty(name))
+                        name = Path.GetFileName(path);
+                    entries.Add(new VideoEntry
+                    {
+                        Title = Path.GetFileNameWithoutExtension(name),
+                        Format = VideoFormat.FromFileName(name),
+                        Url = path,
+                    });
+                }
+                cursor.Call("close");
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning($"[Video] Couldn't list the phone's videos: {e.Message}");
+            }
+#endif
             return entries;
         }
 
