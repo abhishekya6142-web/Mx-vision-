@@ -46,6 +46,8 @@ namespace CardboardXR.Demos.Video
         Coroutine m_Download;
         int m_Dropped;
         float m_NextStatus;
+        // Set when Android grants access to the phone's videos, maybe from another thread.
+        volatile bool m_AccessGranted;
 
         RectTransform m_Panel;
         RectTransform m_LibraryPage;
@@ -82,6 +84,7 @@ namespace CardboardXR.Demos.Video
             BuildTheatre();
 
             BuildPanel();
+            VideoLibrary.RequestMediaAccess(() => m_AccessGranted = true);
             Refresh();
             ShowLibrary();
         }
@@ -155,6 +158,11 @@ namespace CardboardXR.Demos.Video
         {
             if (m_Core == null)
                 return;
+            if (m_AccessGranted)
+            {
+                m_AccessGranted = false;
+                Refresh();
+            }
             if (m_ShowingLibrary)
                 UpdateLibraryLabels();
             else if (m_ControlsShown)
@@ -394,6 +402,7 @@ namespace CardboardXR.Demos.Video
                 alignment: TextAlignmentOptions.Left);
             M3.IconButton("Refresh", m_LibraryPage, "refresh", M3Button.Variant.Text, new Vector2(248f, 220f), () =>
             {
+                VideoLibrary.RequestMediaAccess(() => m_AccessGranted = true);
                 Refresh();
                 UpdateLibraryLabels();
             });
@@ -405,10 +414,14 @@ namespace CardboardXR.Demos.Video
             }
             var folder = Application.platform == RuntimePlatform.IPhonePlayer
                 ? "On a Mac, open the iPhone in Finder, then Files > CardboardXR > Videos, and drag videos in."
-                : $"Copy videos with: adb push video.mp4 {VideoLibrary.VideoFolder}";
+                : "Allow access to videos when Android asks, then tap the refresh arrow at the top right.";
             m_EmptyMessage = M3.Text("Empty", m_LibraryPage, "No videos yet.\n\n" + folder +
-                "\n\nName tags set the format: _360, _180, _sbs, _tb. For Google Drive, list share links in videos.txt in that folder.",
+                "\n\nFor 3D movies, the Format button on the controls switches to side by side or top/bottom.",
                 M3Theme.Type.BodyMedium, new Vector2(0f, 16f), new Vector2(520f, 300f), M3Theme.OnSurfaceVariant);
+            M3.Button("Back 10 pages", m_LibraryPage, "-10", M3Button.Variant.Text, new Vector2(-196f, -212f), () => Page(-10),
+                width: 72f);
+            M3.Button("Ahead 10 pages", m_LibraryPage, "+10", M3Button.Variant.Text, new Vector2(196f, -212f), () => Page(10),
+                width: 72f);
             m_PreviousPage = M3.IconButton("Previous page", m_LibraryPage, "chevron_left", M3Button.Variant.Text, new Vector2(-84f, -212f),
                 () => Page(-1));
             m_PageLabel = M3.Text("Page", m_LibraryPage, "", M3Theme.Type.BodyMedium, new Vector2(0f, -212f), new Vector2(100f, 24f),
@@ -433,7 +446,7 @@ namespace CardboardXR.Demos.Video
 
             M3.IconButton("Back 10 s", m_ControlsPage, "replay_10", M3Button.Variant.Tonal, new Vector2(-100f, -20f),
                 () => Skip(-k_SkipSeconds));
-            m_Play = M3.IconButton("Play", m_ControlsPage, "play_arrow", M3Button.Variant.Filled, new Vector2(0f, -20f), TogglePlay, 80f);
+            m_Play = M3.IconButton("Play", m_ControlsPage, "play_arrow", M3Button.Variant.Filled, new Vector2(0f, -20f), TogglePlay,80f);
             M3.IconButton("Ahead 10 s", m_ControlsPage, "forward_10", M3Button.Variant.Tonal, new Vector2(100f, -20f),
                 () => Skip(k_SkipSeconds));
 
