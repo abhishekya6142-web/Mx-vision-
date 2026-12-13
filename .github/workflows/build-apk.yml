@@ -13,7 +13,7 @@ permissions:
 
 concurrency:
   group: build-apk
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
@@ -57,12 +57,6 @@ jobs:
             git push origin HEAD:${{ github.ref_name }}
           fi
 
-      - name: Stamp version with the build number
-        run: |
-          sed -i "s/^  bundleVersion: .*/  bundleVersion: 0.1.${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
-          sed -i "s/^  AndroidBundleVersionCode: .*/  AndroidBundleVersionCode: ${{ github.run_number }}/" ProjectSettings/ProjectSettings.asset
-          grep -n "bundleVersion\|AndroidBundleVersionCode" ProjectSettings/ProjectSettings.asset
-
       - uses: game-ci/unity-builder@v4
         env:
           UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
@@ -72,6 +66,9 @@ jobs:
           unityVersion: 6000.6.8f1
           targetPlatform: Android
           buildMethod: ProjectBootstrap.StereoBuilder.BuildAndroid
+          versioning: Custom
+          version: 0.1.${{ github.run_number }}
+          androidVersionCode: ${{ github.run_number }}
           allowDirtyBuild: true
 
       - name: Sign the APK with the fixed key
