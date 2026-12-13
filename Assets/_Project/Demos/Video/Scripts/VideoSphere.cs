@@ -96,11 +96,27 @@ namespace CardboardXR.Demos.Video
                 m_Eyes[eye].gameObject.layer = !format.IsStereo ? 0
                     : eye == 0 ? Stereo.StereoRig.LeftEyeOnlyLayer : Stereo.StereoRig.RightEyeOnlyLayer;
                 m_Eyes[eye].GetComponent<MeshFilter>().sharedMesh = format.Projection == Projection.Full360 ? m_Full : m_Half;
+                // A 2D video keeps its own shape on the screen, inside the 16:9 frame: a vertical phone
+                // video isn't stretched wide. A 3D one stays 16:9, since side by side and top/bottom
+                // frames are usually squeezed and meant to be stretched back.
+                m_Eyes[eye].transform.localScale = FitScale(texture, format);
                 var rect = format.EyeRect(eye);
                 m_Materials[eye].mainTexture = texture;
                 m_Materials[eye].mainTextureScale = rect.size;
                 m_Materials[eye].mainTextureOffset = rect.position;
             }
+        }
+
+        // How much to shrink the 16:9 screen so a 2D video of another shape fits inside it unstretched.
+        static Vector3 FitScale(Texture texture, VideoFormat format)
+        {
+            if (format.IsStereo || texture == null || texture.width <= 0 || texture.height <= 0)
+                return Vector3.one;
+            const float screenAspect = 16f / 9f;
+            var aspect = (float)texture.width / texture.height;
+            return aspect >= screenAspect
+                ? new Vector3(1f, screenAspect / aspect, 1f)
+                : new Vector3(aspect / screenAspect, 1f, 1f);
         }
 
         // The texture coordinate for a direction given as longitude (0 ahead, positive to the right)
