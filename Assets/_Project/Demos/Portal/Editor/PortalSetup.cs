@@ -6,7 +6,7 @@ using UnityEngine;
 namespace ProjectBootstrap
 {
     // Portal: the portal prefab (built out in code when placed) with its materials, and the demo.
-    class PortalSetup : DemoSetup
+    abstract class PortalSetup : DemoSetup
     {
         const string DepthMaskShaderPath = "Assets/_Project/Shaders/DepthMask.shader";
 
