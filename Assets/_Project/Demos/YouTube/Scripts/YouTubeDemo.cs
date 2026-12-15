@@ -7,6 +7,7 @@ using TMPro;
 using TLab.WebView;
 using UnityEngine;
 using UnityEngine.UI;
+using UnityEngine.EventSystems;
 
 namespace CardboardXR.Demos.YouTube
 {
@@ -32,7 +33,9 @@ namespace CardboardXR.Demos.YouTube
         RawImage m_WebImage;
         WebView m_Browser;
         bool m_Touching;
+        bool m_GazeTouching;
         long m_DownTime;
+        long m_GazeDownTime;
         Vector2 m_LastTouch;
         float m_NextFrame;
 
@@ -109,10 +112,8 @@ namespace CardboardXR.Demos.YouTube
             // ByteBuffer mode is the plugin's stable capture path across graphics APIs.
             SetField(m_Browser, "m_captureMode", 1);
 
-            var container = surface.AddComponent<BrowserContainer>();
-            SetField(container, "m_browser", m_Browser);
-            var input = surface.AddComponent<BrowserInputListener>();
-            SetField(input, "m_container", container);
+            var gazeInput = surface.AddComponent<WebViewGazeInput>();
+            gazeInput.Bind(this);
 
             // The plugin defers native cleanup until its Android fragment has been disposed.
             if (GetComponent<BrowserManager>() == null)
@@ -212,9 +213,47 @@ namespace CardboardXR.Demos.YouTube
 
         long SendTouch(Vector2 normalized, int action)
         {
+            return SendBrowserTouch(normalized, action, m_DownTime);
+        }
+
+        long SendBrowserTouch(Vector2 normalized, int action, long downTime)
+        {
             var x = Mathf.Clamp(Mathf.RoundToInt(normalized.x * k_ViewWidth), 0, k_ViewWidth - 1);
             var y = Mathf.Clamp(Mathf.RoundToInt((1f - normalized.y) * k_ViewHeight), 0, k_ViewHeight - 1);
-            return m_Browser.TouchEvent(x, y, action, m_DownTime);
+            return m_Browser.TouchEvent(x, y, action, downTime);
+        }
+
+        void BeginGazeTouch(Vector3 worldPosition)
+        {
+            if (m_Browser == null || m_Browser.state != FragmentCapture.State.Initialized ||
+                !TryGetNormalized(worldPosition, out var normalized))
+                return;
+            m_GazeDownTime = SendBrowserTouch(normalized, k_TouchDown, 0);
+            m_GazeTouching = true;
+        }
+
+        void EndGazeTouch(Vector3 worldPosition)
+        {
+            if (!m_GazeTouching)
+                return;
+            if (TryGetNormalized(worldPosition, out var normalized))
+                SendBrowserTouch(normalized, k_TouchUp, m_GazeDownTime);
+            m_GazeTouching = false;
+        }
+
+        bool TryGetNormalized(Vector3 worldPosition, out Vector2 normalized)
+        {
+            normalized = default;
+            if (m_WebImage == null)
+                return false;
+            var rect = m_WebImage.rectTransform;
+            var local = rect.InverseTransformPoint(worldPosition);
+            if (!rect.rect.Contains(local))
+                return false;
+            normalized = new Vector2(
+                Mathf.InverseLerp(rect.rect.xMin, rect.rect.xMax, local.x),
+                Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, local.y));
+            return true;
         }
 
         bool TryGetHandPoint(out Vector2 normalized)
@@ -233,15 +272,20 @@ namespace CardboardXR.Demos.YouTube
             var plane = new Plane(rect.forward, rect.position);
             if (!plane.Raycast(new Ray(origin, direction.normalized), out var distance))
                 return false;
+            return TryGetNormalized(origin + direction.normalized * distance, out normalized);
+        }
 
-            var local = rect.InverseTransformPoint(origin + direction.normalized * distance);
-            if (!rect.rect.Contains(local))
-                return false;
+        sealed class WebViewGazeInput : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+        {
+            YouTubeDemo m_Owner;
 
-            normalized = new Vector2(
-                Mathf.InverseLerp(rect.rect.xMin, rect.rect.xMax, local.x),
-                Mathf.InverseLerp(rect.rect.yMin, rect.rect.yMax, local.y));
-            return true;
+            public void Bind(YouTubeDemo owner) => m_Owner = owner;
+
+            public void OnPointerDown(PointerEventData eventData) =>
+                m_Owner?.BeginGazeTouch(eventData.pointerCurrentRaycast.worldPosition);
+
+            public void OnPointerUp(PointerEventData eventData) =>
+                m_Owner?.EndGazeTouch(eventData.pointerCurrentRaycast.worldPosition);
         }
 
         void Press(string what)
