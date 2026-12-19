@@ -406,12 +406,27 @@ namespace CardboardXR.Stereo
         // reach their height. Not in the single phone view, which keeps the true image.
         Vector2 ComputeImageZoom()
         {
-            if (m_Rig == null || m_Rig.IsMono || m_Fill <= 0f || !TryGetEyeFrustum())
+            if (m_Rig == null)
+                return Vector2.one;
+
+            // Phone view uses one ordinary perspective camera, not the viewer's two lens frustums.
+            // Fit the camera image to that full-screen camera frustum, cropping only the excess
+            // dimension. This keeps the image proportional and removes the unused border around it.
+            if (m_Rig.IsMono)
+            {
+                var aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
+                var halfHeight = Mathf.Tan(m_Rig.MonoFieldOfView * 0.5f * Mathf.Deg2Rad);
+                var phoneViewSize = new Vector2(2f * halfHeight * aspect, 2f * halfHeight);
+                var cover = Mathf.Max(phoneViewSize.x / m_FrustumSize.x, phoneViewSize.y / m_FrustumSize.y);
+                return Vector2.one * Mathf.Max(1f, cover);
+            }
+
+            if (m_Fill <= 0f || !TryGetEyeFrustum())
                 return Vector2.one;
 
             // The zoom that would cover the eyes on both axes, without changing the image's shape.
-            var cover = Mathf.Max(m_EyeSize.x / m_FrustumSize.x, m_EyeSize.y / m_FrustumSize.y);
-            var zoom = Mathf.Lerp(1f, Mathf.Max(1f, cover), m_Fill);
+            var viewerCover = Mathf.Max(m_EyeSize.x / m_FrustumSize.x, m_EyeSize.y / m_FrustumSize.y);
+            var zoom = Mathf.Lerp(1f, Mathf.Max(1f, viewerCover), m_Fill);
             var stretch = Mathf.Clamp(m_EyeSize.y / (m_FrustumSize.y * zoom), 1f, m_MaxStretch);
             return new Vector2(zoom, zoom * stretch);
         }
